@@ -12,6 +12,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import com.banner.cloud.compat.OutlinedAlertDialog as AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -132,8 +135,12 @@ private fun PanelContent(
         }
         // What Microsoft sends depends on the device profile we report: the PC profile gave 2560x1440 on the
         // Pocket FIT (10-23), so it is labelled by profile, not by a fixed size.
-        Choice("Resolution", listOf("720p" to "720p (phone profile)", "1080p" to "Best (PC profile)", "1080p_hq" to "1080p HQ (TV profile)"),
-            settings.resolution, pending { it.resolution != settings.resolution }) { onChange(settings.copy(resolution = it)) }
+        DeviceTypeRow(settings, pending { it.device != settings.device }, onChange)
+        if (settings.deviceType == "auto")
+            Choice("Resolution", listOf("720p" to "720p (phone profile)", "1080p" to "Best (PC profile)", "1080p_hq" to "1080p HQ (TV profile)"),
+                settings.resolution, pending { it.resolution != settings.resolution }) { onChange(settings.copy(resolution = it)) }
+        else Text("Stream size: Microsoft picks it for the device type.", style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp, bottom = 4.dp))
         Choice("Server region", listOf("" to "Automatic") + regions.map { it to it }, settings.region,
             pending { it.region != settings.region }) { onChange(settings.copy(region = it)) }
         Choice("Region bypass", XboxCloudSettings.BYPASS_NAMES, settings.bypassRegion,
@@ -315,6 +322,114 @@ private fun PanelContent(
             dismissButton = { TextButton(onClick = { naming = false }) { Text("Cancel") } },
         )
     }
+}
+
+/**
+ * Device type: what the streams tell Xbox Cloud Gaming they run on. Left / Right step through the list, A or a tap
+ * opens the grouped picker; Custom adds its own row for the os name, device class, maker, model and version.
+ */
+@Composable
+private fun DeviceTypeRow(settings: XboxCloudSettings, needsRestart: Boolean, onChange: (XboxCloudSettings) -> Unit) {
+    val options = XboxDevices.CHOICES
+    val index = options.indexOfFirst { it.first == settings.deviceType }.coerceAtLeast(0)
+    var picking by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
+    val cs = MaterialTheme.colorScheme
+    SettingRow(onLeft = { onChange(settings.copy(deviceType = options[(index - 1 + options.size) % options.size].first)) },
+        onRight = { onChange(settings.copy(deviceType = options[(index + 1) % options.size].first)) }, onSelect = { picking = true }) {
+        Column(Modifier.weight(1f)) {
+            Text("Device type", style = MaterialTheme.typography.bodyMedium, color = cs.onSurface)
+            Text(options[index].second, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        }
+        OutlinedButton(onClick = { picking = true }, modifier = noFocus) { Text("Change") }
+    }
+    if (settings.deviceType == "custom") {
+        SettingRow(onLeft = null, onRight = null, onSelect = { editing = true }) {
+            Column(Modifier.weight(1f)) {
+                Text("Custom device", style = MaterialTheme.typography.bodyMedium, color = cs.onSurface)
+                Text("${settings.customMake.ifBlank { "unknown" }} ${settings.customModel.ifBlank { "unknown" }} · " +
+                    "${settings.customOs} ${settings.customOsVersion} · ${settings.customClass}",
+                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            }
+            OutlinedButton(onClick = { editing = true }, modifier = noFocus) { Text("Edit") }
+        }
+    }
+    if (needsRestart) Text("Takes effect when you restart the stream.", style = MaterialTheme.typography.bodySmall,
+        color = cs.tertiary, modifier = Modifier.padding(start = 8.dp, bottom = 4.dp))
+    if (picking) DevicePicker(settings.deviceType, onDismiss = { picking = false }) {
+        picking = false
+        onChange(settings.copy(deviceType = it))
+        if (it == "custom") editing = true
+    }
+    if (editing) CustomDeviceDialog(settings, onDismiss = { editing = false }) { editing = false; onChange(it) }
+}
+
+@Composable
+private fun DevicePicker(selected: String, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+    val first = remember { FocusRequester() }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Device type") },
+        text = {
+            CompositionLocalProvider(LocalPanelFocus provides null) {
+                Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
+                    var group = ""
+                    for ((id, label) in XboxDevices.CHOICES) {
+                        val g = XboxDevices.groupOf(id)
+                        if (g != group) {
+                            group = g
+                            Text(g, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 12.dp, top = 8.dp, bottom = 2.dp))
+                        }
+                        val profile = XboxDevices.PROFILES.firstOrNull { it.id == id }
+                        val note = when {
+                            id == "auto" -> "PC, TV or phone from Resolution; retries as TV and phone if a game refuses"
+                            id == "custom" -> "Your own OS name, device class, maker and model"
+                            profile != null -> "${profile.osName} · ${profile.deviceClass} · ${profile.make} ${profile.model}"
+                            else -> null
+                        }
+                        XboxMenuEntry((if (id == selected) "✓ " else "") + label, note, focus = if (id == selected) first else null) { onPick(id) }
+                    }
+                }
+            }
+            LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
+}
+
+@Composable
+private fun CustomDeviceDialog(settings: XboxCloudSettings, onDismiss: () -> Unit, onSave: (XboxCloudSettings) -> Unit) {
+    var os by remember { mutableStateOf(settings.customOs) }
+    var cls by remember { mutableStateOf(settings.customClass) }
+    var make by remember { mutableStateOf(settings.customMake) }
+    var model by remember { mutableStateOf(settings.customModel) }
+    var version by remember { mutableStateOf(settings.customOsVersion) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Custom device") },
+        text = {
+            CompositionLocalProvider(LocalPanelFocus provides null) {
+                Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
+                    Choice("OS name", XboxDevices.OS_NAMES.map { it to it }, os) { os = it }
+                    Choice("Device class", XboxDevices.CLASSES.map { it to it }, cls) { cls = it }
+                    XmbKeyboardWindow {
+                        Column {
+                            OutlinedTextField(value = make, onValueChange = { make = XboxDevices.ascii(it) }, singleLine = true, label = { Text("Maker") })
+                            OutlinedTextField(value = model, onValueChange = { model = XboxDevices.ascii(it) }, singleLine = true, label = { Text("Model") })
+                            OutlinedTextField(value = version, onValueChange = { version = XboxDevices.ascii(it, 30) }, singleLine = true, label = { Text("OS version") })
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = {
+            onSave(settings.copy(deviceType = "custom", customOs = os, customClass = cls, customMake = make.trim(),
+                customModel = model.trim(), customOsVersion = version.trim()))
+        }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable

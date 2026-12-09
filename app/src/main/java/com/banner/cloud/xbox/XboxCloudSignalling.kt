@@ -39,9 +39,11 @@ internal class XboxCloudSignalling(
 
     /**
      * Starts the session. Some titles refuse some device types ("DeviceTypeNotAllowed": a console-only game such as
-     * GTA VI is not streamed to Windows); then it asks again as a TV (tizen, 1080p) and as Android (720p).
+     * GTA VI is not streamed to Windows). With the Auto device type it then asks again as a TV (tizen, 1080p) and as
+     * Android (720p); a chosen device type is asked as that device only.
      */
     fun start(): XboxCloudSession.Reply {
+        note("device type: ${session.device.summary}")
         if (kind != "cloud") return start(session.osName)
         var reply = startWithDeviceFallback()
         // Still refused as every device type: try the console cloud service (the sign-in says console, not web/PC).
@@ -60,17 +62,24 @@ internal class XboxCloudSignalling(
 
     private fun isDeviceBlocked(reply: XboxCloudSession.Reply) = reply.status == 400 && reply.body.contains("DeviceTypeNotAllowed")
 
-    /** Tries the session's device type, then TV and phone, while the service keeps answering DeviceTypeNotAllowed. */
+    /**
+     * Tries the session's device type; with Auto then TV and phone while the service keeps answering
+     * DeviceTypeNotAllowed.
+     */
     private fun startWithDeviceFallback(): XboxCloudSession.Reply {
-        val first = session.osName
-        var reply = start(first)
-        for (os in listOf("tizen", "android").filter { it != first }) {
+        val first = session.device
+        var reply = start(first.osName)
+        if (!first.legacy) {
+            if (isDeviceBlocked(reply)) note("device type ${first.summary} not allowed for this title")
+            return reply
+        }
+        for (os in listOf("tizen", "android").filter { it != first.osName }) {
             if (!isDeviceBlocked(reply)) break
             note("device type ${session.osName} not allowed for this title, asking as $os")
-            session = session.withOs(os)
+            session = session.withDevice(XboxDevices.legacy(os))
             reply = start(os)
         }
-        if (reply.status in 200..299 && session.osName != first) note("started as ${session.osName}")
+        if (reply.status in 200..299 && session.osName != first.osName) note("started as ${session.osName}")
         return reply
     }
 

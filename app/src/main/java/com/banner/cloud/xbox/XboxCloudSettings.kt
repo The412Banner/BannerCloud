@@ -13,7 +13,13 @@ import org.json.JSONObject
  * along as extra keys).
  */
 data class XboxCloudSettings(
-    val resolution: String = "1080p",      // 720p | 1080p | 1080p_hq
+    val resolution: String = "1080p",      // 720p | 1080p | 1080p_hq (Auto device type only)
+    val deviceType: String = "auto",        // auto (os name from Resolution) | a XboxDevices profile id | custom
+    val customOs: String = "tizen",         // Custom device type: one of XboxDevices.OS_NAMES
+    val customClass: String = "smarttv",    // Custom: one of XboxDevices.CLASSES
+    val customMake: String = "Samsung",
+    val customModel: String = "",
+    val customOsVersion: String = "",
     val region: String = "",                // "" = Microsoft's choice, else a region name
     val bypassRegion: String = "off",       // off | br | jp | kr | pl | us: cloud sign-in as that country (Better xCloud's bypass)
     val consoleFallback: Boolean = true,     // if a title is refused (DeviceTypeNotAllowed), retry on the console cloud service (console-only titles, e.g. GTA VI)
@@ -68,11 +74,15 @@ data class XboxCloudSettings(
     /** The native engine's frame-rate target (0 = the screen's own rate). */
     val fpsTarget get() = if (fpsCustomOn) fpsCustom else fpsLimit
 
-    /** X-MS-Device-Info / play body os name that makes the service pick this resolution (Better xCloud's mapping). */
-    val osName get() = when (resolution) { "720p" -> "android"; "1080p_hq" -> "tizen"; else -> "windows" }
+    /** Auto device type: the os name that makes the service pick this resolution (Better xCloud's mapping). */
+    val resolutionOsName get() = when (resolution) { "720p" -> "android"; "1080p_hq" -> "tizen"; else -> "windows" }
+
+    /** What the streams say they run on (X-MS-Device-Info, play osName, User-Agent). */
+    internal val device: XboxDevice get() = XboxDevices.resolve(this)
 
     fun toJson(): String = JSONObject()
-        .put("resolution", resolution).put("region", region).put("bypassRegion", bypassRegion).put("consoleFallback", consoleFallback).put("language", language).put("codec", codec)
+        .put("resolution", resolution).put("deviceType", deviceType).put("customOs", customOs).put("customClass", customClass)
+        .put("customMake", customMake).put("customModel", customModel).put("customOsVersion", customOsVersion).put("region", region).put("bypassRegion", bypassRegion).put("consoleFallback", consoleFallback).put("language", language).put("codec", codec)
         .put("bitrateMbps", bitrateMbps).put("preventDrops", preventDrops).put("statsLevel", statsLevel).put("statsLayout", statsLayout).put("statsPosition", statsPosition).put("statsSize", statsSize)
         .put("statsOpacity", statsOpacity).put("statsColors", statsColors).put("videoFit", videoFit)
         .put("coop", coop).put("swapAB", swapAB).put("swapXY", swapXY).put("remap", remap).put("deadzone", deadzone)
@@ -116,6 +126,12 @@ data class XboxCloudSettings(
             val d = XboxCloudSettings()
             XboxCloudSettings(
                 resolution = json.optString("resolution", d.resolution).takeIf { it in setOf("720p", "1080p", "1080p_hq") } ?: d.resolution,
+                deviceType = json.optString("deviceType", d.deviceType).takeIf { it in XboxDevices.IDS } ?: d.deviceType,
+                customOs = json.optString("customOs", d.customOs).takeIf { it in XboxDevices.OS_NAMES } ?: d.customOs,
+                customClass = json.optString("customClass", d.customClass).takeIf { it in XboxDevices.CLASSES } ?: d.customClass,
+                customMake = XboxDevices.ascii(json.optString("customMake", d.customMake)),
+                customModel = XboxDevices.ascii(json.optString("customModel", d.customModel)),
+                customOsVersion = XboxDevices.ascii(json.optString("customOsVersion", d.customOsVersion), 30),
                 region = json.optString("region", d.region),
                 bypassRegion = json.optString("bypassRegion", d.bypassRegion).takeIf { it in BYPASS_IPS.keys } ?: "off",
                 consoleFallback = json.optBoolean("consoleFallback", d.consoleFallback), language = json.optString("language", d.language),

@@ -86,7 +86,7 @@ class XboxCloudPlayerActivity : ComponentActivity() {
                     ?: error("This game can't be streamed with this account here.")
                 settings = XboxCloudSettings.load(applicationContext)
                 startedWith = settings
-                session = active.forStream(settings.region, settings.osName); titleId = title
+                session = active.forStream(settings.region, settings.device); titleId = title
                 XboxDiag.log(applicationContext, "cloud player: $product -> title $title, region ${java.net.URI(session!!.baseUri).host}, " +
                     "transfer=${active.userToken != null}, settings ${settings.toJson()}")
             }

@@ -23,16 +23,45 @@ Package `com.banner.cloud`. Private test builds, signed with the public AOSP tes
 - **Overlay** — an on-stream stats overlay (fps, ping, resolution, bitrate, decode time, packet loss),
   colour-coded by quality.
 - **Region bypass** — present a sign-in address in a chosen country.
+- **Device type** (from 0.2.0) — choose what the app tells Xbox Cloud Gaming it is running on: a PC,
+  phone, tablet, Samsung / LG / Hisense / Google / Fire TV and other TVs, a Meta Quest, an Xbox
+  browser, or your own custom device.
 - **Screen fit** — fit, stretch or fill options for the handheld's display.
 - **In-app updater** (from 0.1.1) — checks GitHub for a newer release and installs it in place.
 
+## Device types
+
+Settings › Stream › **Device type** sets what every stream request says the device is: the
+`X-MS-Device-Info` header, the `osName` of the play request and, for the named profiles, the
+User-Agent. **Auto** (the default) keeps the behaviour of earlier versions: the Resolution setting
+picks PC, TV or phone, and a game refused for the device type is retried as a TV and as a phone.
+Any other choice sends only that device.
+
+The os names and device classes are the ones Microsoft's own web player (play.xbox.com) knows:
+
+| Group | Profiles | os name · class |
+|---|---|---|
+| PC | Windows PC (Chrome), Windows PC (Edge), Xbox app on Windows PC, Mac (Safari), Linux PC / Steam Deck, Chromebook | `windows`, `macOS`, `linux`, `chromeOS` · desktop |
+| Phone & tablet | This device (its real maker and model), Samsung Galaxy phone, Samsung Galaxy Tab, Android tablet, iPhone, iPad | `android`, `iOS`, `iPadOS` · mobile / tablet |
+| TV & streaming | Samsung TV, Samsung Smart Monitor, other Tizen TV brands, LG TV, other webOS TV brands, Hisense TV (VIDAA), Google TV / Android TV, Sony Bravia, TCL TV, NVIDIA Shield TV, Amazon Fire TV (Fire OS), Amazon Fire TV (Vega OS), Walmart onn. TV (VOLTA) | `tizen`, `webOS`, `homeOS`, `androidTV`, `fireOS`, `kepler`, `volta` · smarttv |
+| Other | Meta Quest, Xbox console (Edge browser) | `MetaHorizonOS` · vr, `xboxOS` · desktop |
+| Custom | any os name and class from the lists above, plus your own maker, model and OS version | — |
+
+Model names and version numbers in the profiles are examples in the format Microsoft's player reads
+them. Which of these fields Microsoft's servers act on is not documented; the profile changes what
+is sent, not what Microsoft allows. With a profile other than Auto, Microsoft picks the stream size
+for that device, so the Resolution setting is hidden.
+
 ## Device and title limits
 
-Some titles are restricted by Microsoft to specific device types and **cannot be streamed to a
-handheld no matter the client**. The clearest example is **GTA VI**, which Microsoft and Rockstar
-limit to Xbox consoles only — Microsoft's own website refuses it on a handheld as well. Such a game
-will still appear in your library if you own it, but it will not start a stream, and no setting
-changes that. This is enforced on Microsoft's servers, not by this app.
+Some titles are restricted by Microsoft to specific device types. The clearest example is
+**GTA VI**: at launch Microsoft limited it to Xbox consoles, and on 8 December 2026 it added Samsung
+smart TVs (through Samsung Gaming Hub); Windows PCs are still excluded. On 19 November 2026 every
+device label this app could send was refused for GTA VI, Microsoft's own website refused it on a
+handheld too, and Microsoft would not issue a console device token to a non-console device. The
+Samsung TV profile is the way to try the TV route; whether Microsoft also checks real TV hardware is
+not known yet. Console-only titles still need a real Xbox. These limits are enforced on Microsoft's
+servers, not by this app.
 
 ## Install
 
@@ -74,7 +103,8 @@ Most of this app is ported from **[Bannerlator](https://github.com/The412Banner/
   [domsvoboda/nexus-backend](https://github.com/domsvoboda/nexus-backend), built for Android with
   DroidDeck's and Bannerlator's patches.
 - **[Better xCloud](https://github.com/redphx/better-xcloud)** by redphx (MIT) — the cloud game-list
-  ids and the region-bypass server list (`src/enums/bypass-servers.ts`).
+  ids, the region-bypass server list (`src/enums/bypass-servers.ts`) and the Auto device type's
+  resolution-to-os-name mapping (`src/utils/network.ts`).
 - **Greenlight's player** © UnknownSKL (Jim Kroon) (MIT) — the web-view player
   (`assets/xcloud/player.js`).
 - **[win-fg](https://github.com/The412Banner/win-fg)** (MIT, with the AMD FidelityFX optical-flow

@@ -17,17 +17,18 @@ internal object XboxCloudSession {
     class Session(val account: String, val token: String, val offering: String, val baseUri: String, val regionList: List<Region>,
                   /** Microsoft account token for a session's /connect step; null when the account could not get one. */
                   val userToken: String?, private val expiresAt: Long,
-                  /** The os name sent with each request (it selects the stream resolution). */
-                  val osName: String = "windows") {
+                  /** The device each request says it runs on (its os name also selects the stream resolution). */
+                  val device: XboxDevice = XboxDevices.legacy("windows")) {
         val fresh get() = System.currentTimeMillis() < expiresAt - 5 * 60_000L
         val regions get() = regionList.size
+        val osName get() = device.osName
 
-        /** The same server, asking as [os]. */
-        fun withOs(os: String): Session = Session(account, token, offering, baseUri, regionList, userToken, expiresAt, os)
+        /** The same server, asking as [device]. */
+        fun withDevice(device: XboxDevice): Session = Session(account, token, offering, baseUri, regionList, userToken, expiresAt, device)
 
-        /** This session against [regionName]'s server (Microsoft's default when empty or unknown), asking as [os]. */
-        fun forStream(regionName: String, os: String): Session = Session(account, token, offering,
-            regionList.firstOrNull { it.name == regionName }?.baseUri ?: baseUri, regionList, userToken, expiresAt, os)
+        /** This session against [regionName]'s server (Microsoft's default when empty or unknown), asking as [device]. */
+        fun forStream(regionName: String, device: XboxDevice): Session = Session(account, token, offering,
+            regionList.firstOrNull { it.name == regionName }?.baseUri ?: baseUri, regionList, userToken, expiresAt, device)
     }
 
     @Volatile private var cached: Session? = null
@@ -107,7 +108,7 @@ internal object XboxCloudSession {
         val order = session.regionList.sortedByDescending { it.isDefault }
         var last: Pair<Session, List<Console>> = session to emptyList()
         for (region in order) {
-            val regional = session.forStream(region.name, session.osName)
+            val regional = session.forStream(region.name, session.device)
             val reply = runCatching { request(regional, "GET", "/v6/servers/home?mr=50") }.getOrNull() ?: continue
             if (reply.status != 200) continue
             val results = runCatching { JSONObject(reply.body).optJSONArray("results") }.getOrNull() ?: JSONArray()
@@ -230,7 +231,8 @@ internal object XboxCloudSession {
             connection.setRequestProperty("Accept", "application/json")
             connection.setRequestProperty("Content-Type", "application/json")
             connection.setRequestProperty("X-Gssv-Client", "XboxComBrowser")
-            connection.setRequestProperty("X-MS-Device-Info", deviceInfo(session.osName))
+            connection.setRequestProperty("X-MS-Device-Info", session.device.info())
+            session.device.userAgent?.let { connection.setRequestProperty("User-Agent", it) }
             if (body != null) {
                 connection.doOutput = true
                 connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
@@ -241,15 +243,4 @@ internal object XboxCloudSession {
             return Reply(status, String(text, Charsets.UTF_8))
         } finally { connection.disconnect() }
     }
-
-    private fun deviceInfo(os: String) = JSONObject()
-        .put("appInfo", JSONObject().put("env", JSONObject().put("clientAppId", "www.xbox.com").put("clientAppType", "browser")
-            .put("clientAppVersion", "21.1.98").put("clientSdkVersion", "8.5.3").put("httpEnvironment", "prod").put("sdkInstallId", "")))
-        .put("dev", JSONObject()
-            .put("hw", JSONObject().put("make", "Microsoft").put("model", "unknown").put("sdktype", "web"))
-            .put("os", JSONObject().put("name", os).put("ver", "22631.2715").put("platform", "desktop"))
-            .put("displayInfo", JSONObject().put("dimensions", JSONObject().put("widthInPixels", 1920).put("heightInPixels", 1080))
-                .put("pixelDensity", JSONObject().put("dpiX", 2).put("dpiY", 2)))
-            .put("browser", JSONObject().put("browserName", "chrome").put("browserVersion", "119.0")))
-        .toString()
 }

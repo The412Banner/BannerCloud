@@ -308,7 +308,7 @@ class XboxNativePlayerActivity : ComponentActivity() {
         val requested = intent.getStringExtra("product").orEmpty()
         val cached = XboxLibraryCache.read(applicationContext, account, Xodus.market())?.games?.firstOrNull { it.id == requested }
         val product = cached?.cloudId ?: requested
-        val active = XboxCloudSession.get(applicationContext, account).forStream(settings.region, settings.osName)
+        val active = XboxCloudSession.get(applicationContext, account).forStream(settings.region, settings.device)
         regionNames = active.regionList.map { it.name }
         serverName = active.regionList.firstOrNull { it.baseUri == active.baseUri }?.name
         val name = cached?.title ?: intent.getStringExtra("title").orEmpty()
@@ -319,7 +319,7 @@ class XboxNativePlayerActivity : ComponentActivity() {
         }
         val signals = XboxCloudSignalling(active, title, settings, note = { log(it) },
             consoleSession = if (settings.consoleFallback) {
-                { runCatching { XboxCloudSession.getConsole(applicationContext, account).forStream(settings.region, settings.osName) }.getOrNull() }
+                { runCatching { XboxCloudSession.getConsole(applicationContext, account).forStream(settings.region, settings.device) }.getOrNull() }
             } else null).also { signalling = it }
         log("$product -> $title, region ${java.net.URI(active.baseUri).host}, frame gen ${settings.frameGen}")
 
@@ -335,7 +335,7 @@ class XboxNativePlayerActivity : ComponentActivity() {
         val (active, _) = XboxCloudSession.consoles(home)
         regionNames = emptyList()
         serverName = "Remote Play"
-        val signals = XboxCloudSignalling(active.forStream(active.regionList.firstOrNull { it.baseUri == active.baseUri }?.name ?: "", settings.osName),
+        val signals = XboxCloudSignalling(active.forStream(active.regionList.firstOrNull { it.baseUri == active.baseUri }?.name ?: "", settings.device),
             "", settings, kind = "home", serverId = serverId).also { signalling = it }
         log("remote play: console ${serverId.take(6)}…, region ${java.net.URI(active.baseUri).host}, frame gen ${settings.frameGen}")
         stream(signals, null, home = true)
