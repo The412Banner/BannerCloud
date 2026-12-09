@@ -53,31 +53,44 @@ internal object XboxCloudSession {
             json.optString("userToken").takeIf { !json.isNull("userToken") && it.isNotEmpty() }, System.currentTimeMillis() + seconds * 1000).also { cached = it }
     }
 
-    fun clear() { cached = null; cachedHome = null; cachedConsole = null; titleList = null; looked = null }
-
-    @Volatile private var cachedConsole: Session? = null
+    fun clear() { cached = null; cachedHome = null; cachedServices.clear(); titleList = null; looked = null }
 
     /**
-     * A sign-in to the console cloud service ("xgpuconsole") instead of the web service ("xgpuweb"): a backup for
-     * titles Microsoft streams to consoles only (GTA VI), which refuse the web/PC/TV/phone device types with
-     * DeviceTypeNotAllowed. (As the modified Better xCloud userscript's offeringId override; unproven that
-     * Microsoft honours it for a non-console account.) Region bypass still applies.
+     * Microsoft's other cloud gaming services (the offering ids in play.xbox.com's code, 2026-12-08), in the order
+     * they are tried when a game is refused for the device type. The regular one is "xgpuweb" ([get]).
      */
-    fun getConsole(app: Context, account: String): Session {
-        cachedConsole?.takeIf { it.account == account && it.fresh }?.let { return it }
+    val SERVICES = listOf("xgpuconsole" to "Console", "xgpuwebf2p" to "Free (with ads)", "xgpupcapp" to "PC app",
+        "xgpubeta" to "Beta", "xgpu" to "xgpu", "cloudgaming" to "cloudgaming", "cloudgamingtakehome" to "Take-home")
+
+    fun serviceName(id: String) = SERVICES.firstOrNull { it.first == id }?.second ?: id
+
+    /** One sign-in per other service, in memory only; never touches the regular sign-in ([cached]). */
+    private val cachedServices = java.util.concurrent.ConcurrentHashMap<String, Session>()
+
+    /**
+     * A sign-in to another of Microsoft's cloud services (the backend's NEXUS_CLOUD_OFFERING), from the same stored
+     * account: no new login, the regular sign-in stays as it is. "xgpuconsole" is the console service (the backup
+     * for console-only titles such as GTA VI; as the modified Better xCloud userscript's offeringId override).
+     * Region bypass still applies.
+     */
+    fun getService(app: Context, account: String, offering: String): Session {
+        require(SERVICES.any { it.first == offering }) { "unknown cloud service" }
+        cachedServices[offering]?.takeIf { it.account == account && it.fresh }?.let { return it }
         val bypass = XboxCloudSettings.load(app).bypassRegion
         val env = HashMap<String, String>()
-        env["NEXUS_CLOUD_OFFERING"] = "xgpuconsole"
+        env["NEXUS_CLOUD_OFFERING"] = offering
         XboxCloudSettings.BYPASS_IPS[bypass]?.let { env["NEXUS_CLOUD_FORWARDED_FOR"] = it }
         val json = Xodus.run(app, listOf("cloud-token"), timeout = 60, extraEnv = env)
         require(json.getInt("schema") == 1 && json.getString("account") == account)
+        check(json.getString("offering") == offering) { "signed in to ${json.getString("offering")} instead of $offering" }
         val array = json.getJSONArray("regions")
         val regions = (0 until array.length()).map { array.getJSONObject(it) }
             .map { Region(it.getString("name"), it.getString("baseUri"), it.optBoolean("isDefault")) }
-        val default = regions.firstOrNull { it.isDefault } ?: regions.firstOrNull() ?: error("No console cloud region")
+        val default = regions.firstOrNull { it.isDefault } ?: regions.firstOrNull() ?: error("No region for the ${serviceName(offering)} service")
         val seconds = json.optLong("durationInSeconds").coerceIn(0, 24 * 3600)
         return Session(account, json.getString("gsToken"), json.getString("offering"), default.baseUri, regions,
-            json.optString("userToken").takeIf { !json.isNull("userToken") && it.isNotEmpty() }, System.currentTimeMillis() + seconds * 1000).also { cachedConsole = it }
+            json.optString("userToken").takeIf { !json.isNull("userToken") && it.isNotEmpty() }, System.currentTimeMillis() + seconds * 1000)
+            .also { cachedServices[offering] = it }
     }
 
     // ---- Remote Play (your own Xbox) ----

@@ -149,7 +149,9 @@ private fun PanelContent(
             XboxCloudSession.clear()
             onChange(settings.copy(bypassRegion = it, region = ""))
         }
-        Toggle("Console service fallback", "If a game is refused because it only streams to Xbox consoles (e.g. GTA VI), retry by signing in as the console service. Experimental — Microsoft may still block it.",
+        Choice("Cloud service", listOf("auto" to "Automatic") + XboxCloudSession.SERVICES, settings.cloudService,
+            pending { it.cloudService != settings.cloudService }) { onChange(settings.copy(cloudService = it)) }
+        Toggle("Try other cloud services", "If a game is refused for this device type (e.g. GTA VI), retry through Microsoft's other cloud services: console, free, PC app, beta and more. Your regular sign-in stays as it is. Experimental.",
             settings.consoleFallback) { onChange(settings.copy(consoleFallback = it)) }
         Choice("Game language", XboxCloudSettings.LANGUAGES, settings.language,
             pending { it.language != settings.language }) { onChange(settings.copy(language = it)) }

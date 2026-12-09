@@ -16,8 +16,11 @@ internal class XboxCloudSignalling(
     private val kind: String = "cloud",
     private val serverId: String = "",
     private val note: (String) -> Unit = {},
-    /** A backup sign-in to the console cloud service, tried when the web service keeps refusing the device type. */
-    private val consoleSession: (() -> XboxCloudSession.Session?)? = null,
+    /**
+     * Microsoft's other cloud services (name, sign-in), tried in order when the first service refuses the device
+     * type; a sign-in that fails returns null (and logs why).
+     */
+    private val services: List<Pair<String, () -> XboxCloudSession.Session?>> = emptyList(),
 ) {
     /** Changes when the service refuses the device type the stream asked as (see [start]). */
     @Volatile private var session: XboxCloudSession.Session = session
@@ -45,19 +48,21 @@ internal class XboxCloudSignalling(
     fun start(): XboxCloudSession.Reply {
         note("device type: ${session.device.summary}")
         if (kind != "cloud") return start(session.osName)
-        var reply = startWithDeviceFallback()
-        // Still refused as every device type: try the console cloud service (the sign-in says console, not web/PC).
-        val console = consoleSession
-        if (isDeviceBlocked(reply) && console != null) {
-            val cs = runCatching { console() }.getOrNull()
-            if (cs != null) {
-                note("still blocked; signing in to the console service and retrying (experimental)")
-                session = cs
-                reply = startWithDeviceFallback()
-                if (reply.status in 200..299) note("started on the console service")
-            }
+        val first = startWithDeviceFallback()
+        if (!isDeviceBlocked(first) || services.isEmpty()) return first
+        // Refused for the device type: try Microsoft's other cloud services, each with its own sign-in (the regular
+        // sign-in stays). Every answer goes to the log; the first stream that starts wins.
+        val regular = session
+        for ((name, signIn) in services) {
+            val other = runCatching { signIn() }.getOrNull() ?: continue
+            note("still blocked; trying the $name service (experimental)")
+            session = other
+            val reply = startWithDeviceFallback()
+            if (reply.status in 200..299) { note("started on the $name service"); return reply }
+            note("$name service: ${reply.status} ${reply.body.take(200)}")
         }
-        return reply
+        session = regular
+        return first
     }
 
     private fun isDeviceBlocked(reply: XboxCloudSession.Reply) = reply.status == 400 && reply.body.contains("DeviceTypeNotAllowed")

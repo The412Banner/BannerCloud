@@ -308,22 +308,28 @@ class XboxNativePlayerActivity : ComponentActivity() {
         val requested = intent.getStringExtra("product").orEmpty()
         val cached = XboxLibraryCache.read(applicationContext, account, Xodus.market())?.games?.firstOrNull { it.id == requested }
         val product = cached?.cloudId ?: requested
-        val active = XboxCloudSession.get(applicationContext, account).forStream(settings.region, settings.device)
+        // Titles and the wait estimate come from the regular service; the stream may use another one (Cloud service).
+        val regular = XboxCloudSession.get(applicationContext, account).forStream(settings.region, settings.device)
+        fun service(id: String): XboxCloudSession.Session? = runCatching {
+            XboxCloudSession.getService(applicationContext, account, id).forStream(settings.region, settings.device)
+        }.onFailure { log("sign-in to the ${XboxCloudSession.serviceName(id)} service failed: ${it.message?.take(160)}") }.getOrNull()
+        val active = if (settings.cloudService == "auto") regular else service(settings.cloudService)?.also {
+            log("cloud service: ${XboxCloudSession.serviceName(settings.cloudService)}")
+        } ?: error("Couldn't sign in to the ${XboxCloudSession.serviceName(settings.cloudService)} cloud service. Set Cloud service to Automatic.")
         regionNames = active.regionList.map { it.name }
         serverName = active.regionList.firstOrNull { it.baseUri == active.baseUri }?.name
         val name = cached?.title ?: intent.getStringExtra("title").orEmpty()
-        val title = XboxCloudSession.titleFor(active, product, name) { log(it) }
-            ?: (if (requested.uppercase() != product.uppercase()) XboxCloudSession.titleFor(active, requested, name) { log(it) } else null) ?: run {
-            log("no cloud title for $product (requested $requested, list ${XboxCloudSession.titles(active).size})")
+        val title = XboxCloudSession.titleFor(regular, product, name) { log(it) }
+            ?: (if (requested.uppercase() != product.uppercase()) XboxCloudSession.titleFor(regular, requested, name) { log(it) } else null) ?: run {
+            log("no cloud title for $product (requested $requested, list ${XboxCloudSession.titles(regular).size})")
             error("This game can't be streamed with this account here.")
         }
-        val signals = XboxCloudSignalling(active, title, settings, note = { log(it) },
-            consoleSession = if (settings.consoleFallback) {
-                { runCatching { XboxCloudSession.getConsole(applicationContext, account).forStream(settings.region, settings.device) }.getOrNull() }
-            } else null).also { signalling = it }
+        val others = if (!settings.consoleFallback) emptyList() else XboxCloudSession.SERVICES.filter { it.first != settings.cloudService }
+            .map { (id, label) -> label to { service(id) } }
+        val signals = XboxCloudSignalling(active, title, settings, note = { log(it) }, services = others).also { signalling = it }
         log("$product -> $title, region ${java.net.URI(active.baseUri).host}, frame gen ${settings.frameGen}")
 
-        val waitEstimate = XboxCloudSession.waitSeconds(active, title)
+        val waitEstimate = XboxCloudSession.waitSeconds(regular, title)
         if (waitEstimate != null) log("estimated wait ${waitEstimate}s")
         stream(signals, waitEstimate, home = false)
     }

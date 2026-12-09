@@ -1,0 +1,101 @@
+diff --git a/crates/xodus-cli/src/commands/cloud_token.rs b/crates/xodus-cli/src/commands/cloud_token.rs
+index bc97fe7..967f65b 100644
+--- a/crates/xodus-cli/src/commands/cloud_token.rs
++++ b/crates/xodus-cli/src/commands/cloud_token.rs
+@@ -93,13 +93,57 @@ async fn request_offering(client: &reqwest::Client, endpoint: &str, xsts: &str,
+     if let Some(ip) = forwarded_for() { request = request.header("X-Forwarded-For", ip.to_string()); }
+     let response = request
+         .json(&json!({ "token": xsts, "offeringId": offering })).send().await.map_err(|_| "gssv-request")?;
++    // A single chosen offering (BannerCloud's cloud-service test): log Microsoft's answer as words only.
++    if alternate_offering() {
++        eprintln!("NEXUS_SESSION_DIAGNOSTIC_V1 gssv-status-{}-{}", offering_label(offering), status_word(response.status().as_u16()));
++        if !response.status().is_success() {
++            if let Ok(bytes) = response.bytes().await {
++                let code = serde_json::from_slice::<Value>(&bytes).ok().and_then(|value| value["code"].as_str().map(error_slug)).unwrap_or_default();
++                if !code.is_empty() { eprintln!("NEXUS_SESSION_DIAGNOSTIC_V1 gssv-code-{}-{}", offering_label(offering), code); }
++            }
++            return Err("gssv-response");
++        }
++    }
+     let body = super::profile::bounded(response, 256 * 1024).await.map_err(|_| "gssv-response")?;
+     offering_response(&body)
+ }
+ 
+-/// Alternate offerings (BannerCloud): NEXUS_CLOUD_OFFERING=xhome = Remote Play (home console); xgpuconsole = the console cloud service (device-type fallback for console-only titles, e.g. GTA VI).
++/// Microsoft's cloud offerings (play.xbox.com's list, 2026-12-08). NEXUS_CLOUD_OFFERING picks one of them.
++static ALTERNATE_OFFERINGS: [&str; 9] = ["xhome", "xgpuconsole", "xgpuweb", "xgpuwebf2p", "xgpupcapp", "xgpubeta", "xgpu",
++    "cloudgaming", "cloudgamingtakehome"];
++
++fn alternate_offering() -> bool {
++    std::env::var("NEXUS_CLOUD_OFFERING").ok().is_some_and(|name| ALTERNATE_OFFERINGS.iter().any(|offering| *offering == name))
++}
++
++/// Letters and dashes only (the app's diagnostic allow-list).
++fn offering_label(offering: &str) -> &'static str {
++    match offering {
++        "xgpuweb" => "gamepass", "xgpuwebf2p" => "free", "xhome" => "home", "xgpuconsole" => "console", "xgpupcapp" => "pcapp",
++        "xgpubeta" => "beta", "xgpu" => "xgpu", "cloudgaming" => "cloudgaming", "cloudgamingtakehome" => "takehome", _ => "other",
++    }
++}
++
++fn status_word(status: u16) -> &'static str {
++    match status {
++        200..=299 => "ok", 400 => "bad-request", 401 => "unauthorized", 403 => "forbidden", 404 => "not-found", 429 => "too-many",
++        500..=599 => "server-error", _ => "other",
++    }
++}
++
++/// Microsoft's error code (e.g. "OfferingNotAvailable") as lowercase letters, at most 40.
++fn error_slug(code: &str) -> String {
++    code.chars().filter(|c| c.is_ascii_alphabetic()).map(|c| c.to_ascii_lowercase()).take(40).collect()
++}
++
++/// Alternate offerings (BannerCloud): NEXUS_CLOUD_OFFERING = one of [ALTERNATE_OFFERINGS] signs in to that service only
++/// (xhome = Remote Play, xgpuconsole = the console cloud service, xgpuwebf2p = the free one, ...); else the default order.
+ fn offerings() -> &'static [&'static str] {
+-    match std::env::var("NEXUS_CLOUD_OFFERING").ok().as_deref() { Some("xhome") => &["xhome"], Some("xgpuconsole") => &["xgpuconsole"], _ => &OFFERINGS }
++    let chosen = std::env::var("NEXUS_CLOUD_OFFERING").ok();
++    match chosen.and_then(|name| ALTERNATE_OFFERINGS.iter().position(|offering| *offering == name)) {
++        Some(index) => &ALTERNATE_OFFERINGS[index..=index],
++        None => &OFFERINGS,
++    }
+ }
+ 
+ async fn select_offering<F, Fut>(mut request: F) -> Result<(&'static str, Value), String>
+@@ -111,7 +155,10 @@ where
+     for offering in offerings().iter().copied() {
+         match request(offering).await {
+             Ok(value) => return Ok((offering, value)),
+-            Err(stage) => failures.push(format!("{offering}:{stage}")),
++            Err(stage) => {
++                if alternate_offering() { eprintln!("NEXUS_SESSION_DIAGNOSTIC_V1 gssv-login-failed-{}-{}", offering_label(offering), stage); }
++                failures.push(format!("{offering}:{stage}"))
++            }
+         }
+     }
+     Err(format!("gssv-login {}", failures.join(" ")))
+@@ -129,7 +176,7 @@ async fn login(tokens: &TokenManager) -> Result<Value, String> {
+     }).await?;
+     // Diagnostic lines are letters and dashes only (the app's allow-list).
+     if forwarded_for().is_some() { eprintln!("NEXUS_SESSION_DIAGNOSTIC_V1 region-bypass-on"); }
+-    eprintln!("NEXUS_SESSION_DIAGNOSTIC_V1 gssv-login-ok-{}", match offering { "xgpuweb" => "gamepass", "xhome" => "home", "xgpuconsole" => "console", _ => "free" });
++    eprintln!("NEXUS_SESSION_DIAGNOSTIC_V1 gssv-login-ok-{}", offering_label(offering));
+     let transfer = transfer_token(tokens, &client).await;
+     eprintln!("NEXUS_SESSION_DIAGNOSTIC_V1 transfer-token-{}", if transfer.is_ok() { "ok" } else { "missing" });
+     if tokens.get_user().map_err(|_| "account-changed")?.username != account { return Err("account-changed".into()); }
+@@ -150,6 +197,15 @@ pub async fn run(tokens: &TokenManager) -> ExitCode {
+ mod tests {
+     use super::*;
+     #[test]
++    fn offering_diagnostics_are_letters_and_dashes() {
++        for offering in ALTERNATE_OFFERINGS.iter().chain(OFFERINGS.iter()) {
++            assert!(offering_label(offering).chars().all(|c| c.is_ascii_lowercase() || c == '-'));
++        }
++        for status in [200, 302, 400, 401, 403, 404, 429, 503] { assert!(status_word(status).chars().all(|c| c.is_ascii_lowercase() || c == '-')); }
++        assert_eq!(error_slug("Offering-Not_Available 42"), "offeringnotavailable");
++        assert_eq!(offering_label("xgpuwebf2p"), "free");
++    }
++    #[test]
+     fn forwarded_for_accepts_only_ipv4() {
+         assert_eq!("143.244.47.65".parse::<std::net::Ipv4Addr>().ok().map(|ip| ip.to_string()).as_deref(), Some("143.244.47.65"));
+         assert!("143.244.47.65\r\nX-Evil: 1".parse::<std::net::Ipv4Addr>().is_err());
