@@ -123,10 +123,14 @@ internal object XboxDevices {
         XboxDevice("ipad", "iPad", "Phone & tablet", "iPadOS", "tablet", "Apple", "iPad", "18.1", "safari", "18.1",
             "Mozilla/5.0 (iPad; CPU OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1", 820, 1180, 2.0),
         // TV & streaming
-        XboxDevice("samsung_tv", "Samsung TV (Tizen)", "TV & streaming", "tizen", "smarttv", "Samsung", "Smart TV", "8.0",
-            "chrome", "108.0.5359.1", TIZEN_UA, 1920, 1080, 1.0),
-        XboxDevice("samsung_monitor", "Samsung Smart Monitor (Tizen)", "TV & streaming", "tizen", "smarttv", "Samsung", "Smart Monitor", "8.0",
-            "chrome", "108.0.5359.1", TIZEN_UA, 1920, 1080, 1.0),
+        // Samsung: the model is "<model>_<firmware>_<model year>" and the app id is the player's host, as
+        // Microsoft's player builds them on a Tizen TV (play.xbox.com, checked 2026-12-11). Firmware 1300+.
+        XboxDevice("samsung_tv", "Samsung TV (Tizen)", "TV & streaming", "tizen", "smarttv", "Samsung",
+            "QN65S95DAFXZA_T-PTMLDAKUC-1640.2_24", "8.0", "chrome", "108.0.5359.1/8.0", TIZEN_UA, 1920, 1080, 1.0,
+            clientAppId = "play.xbox.com"),
+        XboxDevice("samsung_monitor", "Samsung Smart Monitor (Tizen)", "TV & streaming", "tizen", "smarttv", "Samsung",
+            "LS32DM801UNXZA_T-PTMDAKUC-1640.2_24", "8.0", "chrome", "108.0.5359.1/8.0", TIZEN_UA, 1920, 1080, 1.0,
+            clientAppId = "play.xbox.com"),
         XboxDevice("tizen_other", "Other Tizen TV brands", "TV & streaming", "tizen", "smarttv", "Tizen", "Smart TV", "8.0",
             "chrome", "108.0.5359.1", TIZEN_UA, 1920, 1080, 1.0),
         XboxDevice("lg_tv", "LG TV (webOS)", "TV & streaming", "webOS", "smarttv", "LG", "webOS TV", "9.0",
